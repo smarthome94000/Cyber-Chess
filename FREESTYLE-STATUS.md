@@ -12,5 +12,12 @@ Date: December 24, 2026
 ## Verification
 - Client script and server syntax checks pass.
 - `node --test tests/*.test.mjs` covers floor/table target mapping, drag/drop across boards, illegal drops, turn order and game-over guard; room API covers multiple visitors, shared state, illegal/wrong-team moves, simultaneous submissions, seated room and AI regression.
-- Physical headset testing remains pending. Local Chromium executable is unavailable in the executor; browser smoke testing should be performed against the deployed site.
-- Existing Render targets: cyber-chess-4 (static frontend), cyber-chess-4-rooms (room API). Check their live commits after publish.
+- Physical headset testing remains pending; the WebXR ray path shares the tested hit mapping.
+- Live desktop browser: local Freestyle started with South; tabletop pawn drag advanced to West; Reset View exposed the floor board; selecting and moving a West floor pawn advanced to North; Board View confirmed both pawn movements persisted on the tabletop. Legal floor markers were visible.
+- Live HTTPS room API health and full room regression suite passed, including concurrent conflicting moves, five visitors, guest move authorization, all four sides, and legacy 2-player/AI mode.
+
+## Publication verified
+- Source commit: 56b46ecd85c851c2c9f72d5e88e0e27431cc8622.
+- Frontend deploy dep-dcmsk1cs728c73cb5jl0: live. Public HTML hash matches committed index.html.
+- Room API deploy dep-dcmsk14s728c73cb5ir0: live; /healthz returned ok.
+- Public game: https://cyber-chess-4.onrender.com/.
