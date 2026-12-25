@@ -158,15 +158,15 @@ const seatOrder=[2,3,0,1];
 const error=(status,message)=>{throw Object.assign(Error(message),{status})};
 function publicRoom(r,token){
  const seat=r.guests.findIndex(g=>g?.token===token);
- return {id:r.id,version:r.version,seat:seat<0?null:seat,count:r.count,joined:r.guests.filter(Boolean).length,waiting:0,position:0,roster:r.guests.flatMap((g,seat)=>g?[{seat,name:g.name}]:[]),chat:r.chat,state:r.state};
+ return {id:r.id,mode:r.mode,version:r.version,seat:seat<0?null:seat,count:r.count,joined:r.guests.filter(Boolean).length,waiting:0,position:0,roster:r.guests.flatMap((g,seat)=>g?[{seat,name:g.name}]:[]),chat:r.chat,state:r.state};
 }
 function join(r,token){
  if(r.guests.some(g=>g?.token===token))return;
- const seat=seatOrder.slice(0,r.count).find(i=>!r.guests[i]);
- if(seat===undefined)error(409,'Room is full.');
+ const seat=r.mode==='freestyle'?r.guests.findIndex(g=>!g):seatOrder.slice(0,r.count).find(i=>!r.guests[i]);
+ if(seat===undefined||seat<0)error(409,'Room is full.');
  r.guests[seat]={token,name:'Guest '+(seat+1)};
- if(!r.state&&r.guests.filter(Boolean).length===r.count){
-  const game=createGame(()=>{},false);game.reset(-1,r.first,r.direction,seatOrder.slice(r.count));
+ if(!r.state&&(r.mode==='freestyle'||r.guests.filter(Boolean).length===r.count)){
+  const game=createGame(()=>{},false);game.reset(-1,r.first,r.direction,r.mode==='freestyle'?[]:seatOrder.slice(r.count));
   game.playBots();r.state=game.exportState();
  }
 }
@@ -189,8 +189,9 @@ const server=http.createServer(async(req,res)=>{
   if(!valid(token))error(401,'Guest key required');
   if(path==='/api/rooms'&&req.method==='POST'){
    sweep();if(rooms.size>=500)error(503,'Room limit reached.');
-   if(![2,3,4].includes(body.count))error(400,'Choose 2–4 players.');
-   const r={id:randomUUID(),count:body.count,first:[0,1,2,3].includes(body.first)?body.first:2,direction:body.direction===-1?-1:1,guests:[null,null,null,null],version:1,state:null,chat:[],touched:Date.now()};
+   const mode=body.mode==='freestyle'?'freestyle':'seated';
+   if(mode==='seated'&&![2,3,4].includes(body.count))error(400,'Choose 2–4 players.');
+   const r={id:randomUUID(),mode,count:mode==='freestyle'?32:body.count,first:[0,1,2,3].includes(body.first)?body.first:2,direction:body.direction===-1?-1:1,guests:Array(mode==='freestyle'?32:4).fill(null),version:1,state:null,chat:[],touched:Date.now()};
    join(r,token);rooms.set(r.id,r);return send(201,publicRoom(r,token));
   }
   const id=path.match(/^\/api\/rooms\/([a-f0-9-]+)$/)?.[1],r=rooms.get(id);
@@ -206,7 +207,7 @@ const server=http.createServer(async(req,res)=>{
     case 'rename':if(typeof body.name!=='string'||!body.name.trim()||body.name.length>24||/[\x00-\x1f]/.test(body.name))error(400,'Use 1–24 characters.');guest.name=body.name.trim();break;
     case 'chat':if(typeof body.message!=='string'||!body.message.trim()||body.message.length>240)error(400,'Use 1–240 characters.');if(Date.now()-(guest.lastChat||0)<1000)error(429,'Wait a moment.');guest.lastChat=Date.now();r.chat.push({id:r.version+1,name:guest.name,message:body.message.trim()});r.chat=r.chat.slice(-50);break;
     case 'move':{
-     if(!r.state||r.state.turn!==seat||r.state.history.length!==body.ply)error(409,'Wait for your turn or refresh the board.');
+     if(!r.state||(r.mode!=='freestyle'&&r.state.turn!==seat)||r.state.history.length!==body.ply)error(409,'Wait for your turn or refresh the board.');
      if(!Array.isArray(body.move)||body.move.length!==4||!body.move.every(x=>Number.isInteger(x)&&x>=0&&x<16))error(400,'Invalid move.');
      const game=createGame(()=>{},false);game.loadState(r.state);
      if(!game.applyMove(body.move))error(409,'Illegal move.');

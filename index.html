@@ -101,7 +101,7 @@ body:not(.menu-hidden) #turn-badge{display:none}
 <body class="menu-hidden">
 <div id="roomInput" style="position:fixed;inset:0;touch-action:none"></div>
 <div id="screen" hidden=""><button id="standby" aria-label="Set up YouTube TV"><span>▶</span>YouTube</button></div>
-<canvas style="position:relative;pointer-events:none" aria-label="Interactive Cyber Chess 4 table" tabindex="0" width="1920" height="991"></canvas>
+<canvas style="position:relative;pointer-events:none" aria-label="Interactive Cyber Chess 4 tabletop and floor boards" tabindex="0" width="1920" height="991"></canvas>
 <div id="twitchScreen" hidden=""><button id="twitchStandby" aria-label="Set up Twitch TV"><span>▶</span>Twitch</button></div>
 <dialog id="twitchRemote" aria-label="Twitch TV">
 <form id="twitchForm">
@@ -146,21 +146,22 @@ body:not(.menu-hidden) #turn-badge{display:none}
 </div>
 <aside id="menu" class="panel" aria-label="Cyber Chess 4 game menu" hidden="">
   <h2 style="margin:0 0 8px">Cyber Chess 4</h2>
-  <details><summary>How to play</summary><p>Choose a piece and tap a marked square, or drag and release. Choose New game after changing seats or players. Board View looks down on the table. Reset View returns to the room.</p>
+  <details><summary>How to play</summary><p>On either board, choose a piece and tap a marked square, or drag and release. In VR, aim with the controller and press or release the trigger. Both boards share the same match. Choose New game after changing seats or players. Board View looks down on the table. Reset View returns to the room.</p>
   <p>Pawns start forward and capture diagonally. In the center they move or capture one square horizontally or vertically and can return home only by capturing. They promote to queens on the opposite back row. No castling or en passant.</p>
   <p>Checkmate or stalemate removes a team. The last team wins. A draw follows 120 turns without a capture or new forward progress by a pawn, or 40 turns with two teams left.</p></details>
   <p id="order">South → West → North → East</p>
   <button id="new-game">New game</button>
   <button id="play-online" aria-expanded="false" style="width:100%;margin-top:.5rem">Play Online</button>
   <section id="online-room" hidden>
-    <label>Online players<select id="online-count"><option value="2">2 humans + 2 AI bots</option><option value="3">3 humans + 1 AI bot</option><option value="4">4 humans</option></select></label>
+    <label>Online players<select id="online-count"><option value="2">2 humans + 2 AI bots</option><option value="3">3 humans + 1 AI bot</option><option value="4">4 humans</option><option value="freestyle">Freestyle</option></select></label>
     <button id="create-room">Create room</button><p id="online-status" role="status"></p>
     <div id="room-invite" hidden><h2>HTTPS room invite</h2><input id="room-link" readonly aria-label="Room invitation"><button id="copy-room">Copy invite</button><ul id="room-roster"></ul><form id="guest-name-form"><label>Display name<input id="guest-name" maxlength="24" required></label><button>Save name</button></form><button id="leave-room">Leave room</button></div>
   </section>
   <label>Players
-    <select id="players"><option value="solo">Solo vs 3 A.i Bots</option><option value="local2">Local · 2 humans + 2 A.i Bots</option><option value="local3">Local · 3 humans + 1 A.i Bot</option><option value="local">Local · 4 humans</option><option value="bots">4 A.i Bots</option>
+    <select id="players"><option value="solo">Solo vs 3 A.i Bots</option><option value="local2">Local · 2 humans + 2 A.i Bots</option><option value="local3">Local · 3 humans + 1 A.i Bot</option><option value="freestyle">Freestyle</option><option value="bots">4 A.i Bots</option>
     </select>
   </label>
+  <p id="freestyle-help" hidden>Anyone can move the active team, one legal turn at a time. For a shared room, select Freestyle under Play Online.</p>
   <label>Your seat
     <select id="seat"><option value="0">North · Sky Blue</option><option value="1">East · Gold</option><option value="2" selected="">South · Light Green</option><option value="3">West · Pink</option></select>
   </label>
@@ -266,9 +267,9 @@ function createGame(onChange,scheduleBots=true){
   for(const p of pieces.values())if(p.side===side)for(const [x,y] of points)if(legal(p,x,y))yield [p,x,y];
  }
  function over(){return active.size<2||draw}
- function human(){return !over()&&(remote?remote.seat===turn:!bots.has(turn))}
+ function human(){return !over()&&(remote?(remote.freestyle?remote.seat!==null:remote.seat===turn)&&!remote.busy?.():!bots.has(turn))}
  function play(p,x,y){
-  if(remote){remote.move([p.x,p.y,x,y]);return}
+  if(remote){selected=null;render();remote.move([p.x,p.y,x,y]);return}
   if(scheduleBots&&!bots.has(turn))undo.push(state());
   const to=key(x,y),from=key(p.x,p.y),target=pieces.get(to);
   const promote=p.type==='P'&&[y,15-x,15-y,x][p.side]===15;
@@ -1268,7 +1269,11 @@ function sculptureBuffer(piece){
   let entry=pieceBuffers.get(key);
   if(!entry){
     const data=piece.court && piece.type!=="G"?courtMesh(piece.type,piece.side):colorMesh(piece.type,piece.side,face);
-    entry={buffer:makeBuffer(data,gl.STATIC_DRAW),count:data.length/6};
+    const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+    for(let i=0;i<data.length;i+=6)for(let k=0;k<3;k++){
+      lo[k]=Math.min(lo[k],data[i+k]);hi[k]=Math.max(hi[k],data[i+k]);
+    }
+    entry={buffer:makeBuffer(data,gl.STATIC_DRAW),count:data.length/6,lo,hi};
     pieceBuffers.set(key,entry);
   }
   return entry;
@@ -1431,7 +1436,8 @@ let previousMode=players.value;
 players.onchange=()=>{
   seat.disabled=players.value!=='solo';
   first.options[0].textContent=seat.disabled?'North moves first':'Your seat moves first';
-  if(players.value==='bots' || previousMode==='bots') resetLocal();
+  document.querySelector('#freestyle-help').hidden=players.value!=='freestyle';
+  if(['bots','freestyle'].includes(players.value) || ['bots','freestyle'].includes(previousMode)) resetLocal();
   previousMode=players.value;
 };
 let cursor=null;
@@ -1476,7 +1482,7 @@ function resetLocal(runBots=false){
   const starter=first.value==='seat'?Math.max(0,human):Number(first.value);
   cursor=null;
   boardHelp='';
-  const localBots={local2:[1,3],local3:[3],local:[],bots:[0,1,2,3]};
+  const localBots={local2:[1,3],local3:[3],freestyle:[],bots:[0,1,2,3]};
   const match=players.value==='bots'?(runBots?'running':'paused'):null;
   game.reset(human,starter,Number(direction.value),localBots[players.value],match);
 }
@@ -1528,6 +1534,7 @@ if(onlinePanel){
   function updateRoom(current,data){
     if(room!==current || data.version<=current.version) return;
     current.version=data.version;
+    current.freestyle=data.mode==='freestyle';
     const waiting=data.seat===null;
     if(current.seat!==data.seat){
       current.seat=data.seat;current.ply=-1;
@@ -1541,7 +1548,7 @@ if(onlinePanel){
     nameInput.placeholder=ownName||'Guest';
     roster.replaceChildren(...data.roster.map(({seat,name})=>{
       const item=document.createElement('li');
-      item.textContent=name+' · '+labels[seat]+(data.seat===seat?' (you)':'');
+      item.textContent=name+(current.freestyle?'': ' · '+labels[seat])+(data.seat===seat?' (you)':'');
       return item;
     }));
     const nearBottom=chat.scrollHeight-chat.scrollTop-chat.clientHeight<24;
@@ -1557,7 +1564,7 @@ if(onlinePanel){
     while(chat.childElementCount>50) chat.firstElementChild.remove();
     if(nearBottom) chat.scrollTop=chat.scrollHeight;
     onlineStatus.textContent=data.state
-      ? ownName+' · '+labels[data.seat]
+      ? (current.freestyle?'Freestyle · '+data.joined+' in room · Anyone can play the active team':ownName+' · '+labels[data.seat])
       : 'Waiting for players ('+data.joined+' of '+data.count+' joined).';
     if(waiting)onlineStatus.textContent='Waiting in line · #'+data.position+' of '+data.waiting+'. You will take the next available seat in order.';
     else if(data.waiting)onlineStatus.textContent+=' · '+data.waiting+' waiting';
@@ -1567,7 +1574,7 @@ if(onlinePanel){
     if(data.state && data.state.history.length!==current.ply){
       current.ply=data.state.history.length;
       cancelPickup();
-      game.loadState(data.state,{seat:data.seat,move:points=>sendMove(current,points)});
+      game.loadState(data.state,{seat:data.seat,freestyle:current.freestyle,busy:()=>current.sending,move:points=>sendMove(current,points)});
     }
   }
 
@@ -1579,7 +1586,10 @@ if(onlinePanel){
         action:'move', token:current.token, ply:current.ply, move:points,
       }));
     }catch(cause){
-      if(room===current) onlineStatus.textContent=cause.message||'Could not send move.';
+      if(room===current){
+        onlineStatus.textContent=cause.message||'Could not send move.';
+        try{updateRoom(current,await request('/'+current.id,null,current.token))}catch{}
+      }
     }finally{
       current.sending=false;
     }
@@ -1626,7 +1636,9 @@ if(onlinePanel){
     create.disabled=true;
     try{
       const token=crypto.randomUUID();
-      const data=await request('',{count:Number(document.querySelector('#online-count').value),token,direction:Number(direction.value),first:first.value==='seat'?2:Number(first.value)});
+      const choice=document.querySelector('#online-count').value;
+      const data=await request('',{mode:choice==='freestyle'?'freestyle':'seated',count:choice==='freestyle'?4:Number(choice),token,direction:Number(direction.value),first:first.value==='seat'?2:Number(first.value)});
+      if(choice==='freestyle'&&data.mode!=='freestyle')throw Error('Freestyle room service is updating. Try again shortly.');
       enter(data.id,token,data);
     }catch(cause){
       onlineStatus.textContent=cause.message||'Could not create the room.';
@@ -1779,13 +1791,17 @@ function draw(p,v,seatPass=false) {
   const figures=[],floor=[];
   for(const piece of game.pieces.values()){
     const lifted=held?.piece===piece;
-    const px=lifted?held.x:world(piece.x),pz=lifted?held.z:world(piece.y),lift=lifted?(!session?Math.min(held.lift,Math.max(0,y-boardY-.049)):held.lift):0;
+    const onTable=lifted&&held.surface==='table';
+    const px=onTable?held.x:world(piece.x),pz=onTable?held.z:world(piece.y),lift=onTable?(!session?Math.min(held.lift,Math.max(0,y-boardY-.049)):held.lift):0;
     const entry=sculptureBuffer(piece);
     gl.uniform3f(displacement,px,lift,pz);
     drawBuffer(entry.buffer,entry.count);
     const art=piece.type==='E'||piece.type==='A'||piece.type==='G';
     if(art)figures.push([piece,px,pz,lift,1]);
-    if(carpetReady)floor.push([piece,entry,px,pz,lift,art]);
+    if(carpetReady){
+      const onFloor=lifted&&held.surface==='floor';
+      floor.push([piece,entry,onFloor?held.x:world(piece.x),onFloor?held.z:world(piece.y),onFloor?held.lift:0,art]);
+    }
   }
   function finishFigures(){
     gl.uniform3f(displacement,0,0,0);
@@ -1796,6 +1812,11 @@ function draw(p,v,seatPass=false) {
   }
   finishFigures();
   if(!floor.length)return;
+   // Project the same legal-square/cursor geometry onto the carpet.
+   gl.uniform2f(floorScale,floorRatio,floorRatio);
+   gl.uniform3f(displacement,0,carpetHeight+.004,0);
+   drawBuffer(piecesBuffer,piecesCount);
+   gl.uniform3f(displacement,0,0,0);
   // Use the same depth buffer as the table and room in every view.
   gl.uniform2f(floorScale,carpetPieceScale,carpetPieceScale);
   for(const [piece,entry,px,pz,lift,art] of floor){
@@ -1852,6 +1873,49 @@ function tableIntersection(origin,ray){
   if(distance<=0) return null;
   return [origin[0]+ray[0]*distance,origin[2]+ray[2]*distance];
 }
+// Hits use tabletop units so both boards map to the same logical cell.
+function rayBox(origin,ray,lo,hi){
+  let near=0,far=Infinity;
+  for(let i=0;i<3;i++){
+    if(Math.abs(ray[i])<1e-8){if(origin[i]<lo[i]||origin[i]>hi[i])return Infinity;continue}
+    const a=(lo[i]-origin[i])/ray[i],b=(hi[i]-origin[i])/ray[i];
+    near=Math.max(near,Math.min(a,b));far=Math.min(far,Math.max(a,b));
+    if(near>far)return Infinity;
+  }
+  return far>0?near:Infinity;
+}
+function interactiveIntersection(origin,ray,includeFloor=true,pickPieces=!held){
+  if(ray[1]>=-.0001)return null;
+  const table=tableIntersection(origin,ray);
+  const tableHit=table&&Math.abs(table[0])<=.4572&&Math.abs(table[1])<=.4572;
+  let obstruction=rayBox(origin,ray,[-.4572,.828,-.4572],[.4572,.929,.4572]);
+  for(const x of [-.346,.346])for(const z of [-.346,.346])
+    obstruction=Math.min(obstruction,rayBox(origin,ray,[x-.044,0,z-.044],[x+.044,.82,z+.044]));
+  let hit=tableHit?Object.assign(table,{surface:'table'}):null;
+  let best=tableHit?(boardY-origin[1])/ray[1]:Infinity;
+  if(includeFloor&&carpetReady){
+    const t=(floatY-origin[1])/ray[1];
+    if(t>0&&t<best&&t<obstruction){
+      const floor=Object.assign([(origin[0]+ray[0]*t)/floorRatio,(origin[2]+ray[2]*t)/floorRatio],{surface:'floor'});
+      if(boardPoint(floor)){hit=floor;best=t}
+    }
+  }
+  // Hit the visible piece itself, not the distant square under its raised top.
+  // During a drag, use square planes instead so destination snapping is stable.
+  if(pickPieces)for(const piece of game.pieces.values()){
+    const {lo,hi}=sculptureBuffer(piece);
+    for(const surface of ['table','floor']){
+      if(surface==='floor'&&(!includeFloor||!carpetReady))continue;
+      const floor=surface==='floor',scale=floor?carpetPieceScale:1,ratio=floor?floorRatio:1;
+      const map=([a,b,c])=>[world(piece.x)*ratio+a*scale,floor?floatY+(b-.92945)*scale:b,world(piece.y)*ratio+c*scale];
+      const t=rayBox(origin,ray,map(lo),map(hi));
+      if(t<best&&t<obstruction){
+        best=t;hit=Object.assign([world(piece.x),world(piece.y)],{surface});
+      }
+    }
+  }
+  return hit;
+}
 function boardPoint(hit){
   if(!hit) return null;
   const [col,row]=hit.map(value=>Math.floor(value/spacing+8));
@@ -1863,13 +1927,14 @@ function choosePoint(hit){
   game.choose(...point);
   if(overhead && !session) focusPoint(...point);
 }
-function beginPickup(piece,source){
+function beginPickup(piece,source,hit){
   if(held) return;
-  held={piece,source,x:world(piece.x),z:world(piece.y),lift:.032};
+  held={piece,source,surface:hit?.surface||'table',x:world(piece.x),z:world(piece.y),lift:.032};
   game.lift(piece);
 }
 function movePickup(hit){
   if(!held || !hit) return;
+  held.surface=hit.surface||'table';
   [held.x,held.z]=hit.map(value=>Math.max(-.56,Math.min(.56,value)));
 }
 function endPickup(hit){
@@ -1971,12 +2036,13 @@ window.addEventListener('mousemove',e=>{
   }
 });
 let pointer;
-function mouseIntersection(event){
+function mouseIntersection(event,tableOnly=false){
   const bounds=canvas.getBoundingClientRect(), tan=Math.tan(fieldOfView/2);
   const u=(2*(event.clientX-bounds.left)/bounds.width-1)*tan*Math.max(1,bounds.width/bounds.height);
   const v=(1-2*(event.clientY-bounds.top)/bounds.height)*tan*Math.max(1,bounds.height/bounds.width);
   const [right,up,back]=axes();
-  return tableIntersection([x,y+roomJump.jumpOffset,z],back.map((value,i)=>right[i]*u+up[i]*v-value));
+  const origin=[x,y+roomJump.jumpOffset,z],ray=back.map((value,i)=>right[i]*u+up[i]*v-value);
+  return tableOnly?tableIntersection(origin,ray):interactiveIntersection(origin,ray,!overhead);
 }
 roomInput.addEventListener('pointerdown',e=>{
   if(session){
@@ -1985,11 +2051,11 @@ roomInput.addEventListener('pointerdown',e=>{
   }
   const panOnly=overhead && (e.button===2 || (e.button===0 && e.shiftKey));
   if((e.button!==0 && !panOnly) || pointer || held) return;
-  const point=boardPoint(mouseIntersection(e));
+  const hit=mouseIntersection(e),point=boardPoint(hit);
   const piece=!panOnly && point && game.grabbable(...point);
   pointer={x:e.clientX,y:e.clientY,moved:false,id:e.pointerId,selected:game.selected,panOnly};
   roomInput.setPointerCapture(e.pointerId);
-  if(piece) beginPickup(piece,e.pointerId);
+  if(piece) beginPickup(piece,e.pointerId,hit);
 });
 roomInput.addEventListener('pointermove',e=>{
   if(pointer?.id!==e.pointerId) return;
@@ -2043,16 +2109,16 @@ function roomZoomDistance(distance,direction){
 roomInput.addEventListener('wheel',e=>{
   e.preventDefault();
   if(overhead){
-    const before=mouseIntersection(e);
+    const before=mouseIntersection(e,true);
     applyBoardZoom(boardZoom*Math.exp(-Math.sign(e.deltaY)*.22));
-    const after=mouseIntersection(e);
+    const after=mouseIntersection(e,true);
     if(before && after && boardZoom>1){x+=before[0]-after[0];z+=before[1]-after[1];}
     if(boardZoom===1){x=0;z=0;}else clampBoardCamera();
     return;
   }
   // Dolly the angled camera along the board ray, retaining the pointed-at
   // square under the pointer. After the height limit, optical zoom still works.
-  let target=mouseIntersection(e);
+  let target=mouseIntersection(e,true);
   const edge=world(15)+spacing;
   if((!target || Math.abs(target[0])>edge || Math.abs(target[1])>edge) && y>boardY){
     const [, ,back]=axes();
@@ -2277,19 +2343,27 @@ const tableButtons=[0,1].map(row=>({
 }));
 tableButtons.push({x:.28,z:.3525,w:.08,d:.025});
 function tableAction(hit){
-  if(!hit)return -1;
+  if(!hit||hit.surface==='floor')return -1;
   return tableButtons.findIndex((b,i)=>(i<2||voice?.active)&&hit[0]>=b.x&&hit[0]<=b.x+b.w&&hit[1]>=b.z&&hit[1]<=b.z+b.d);
 }
 function pointerMesh(m,hit){
   const start=[m[12],m[13],m[14]],pt=boardPoint(hit),blue=[.18,.81,1];
-  const end=(pt||tableAction(hit)>=0)?[hit[0],boardY,hit[1]]:start.map((v,i)=>v-m[8+i]*1.2);
+  const floor=hit?.surface==='floor',scale=floor?floorRatio:1,level=floor?floatY:boardY;
+  const end=(pt||tableAction(hit)>=0)?[hit[0]*scale,level,hit[1]*scale]:start.map((v,i)=>v-m[8+i]*1.2);
   for(const axis of [0,4]){
     const edge=(p,k)=>p.map((v,i)=>v+k*m[axis+i]*.0012);
     quad(edge(start,-1),edge(start,1),edge(end,1),edge(end,-1),blue);
   }
   if(pt){
-    markCorners(world(pt[0]),world(pt[1]),boardY+.0017,blue);
-    disc(hit[0],boardY+.0018,hit[1],.003,.0008,blue);
+    if(floor){
+       const saved=mesh.length;
+       markCorners(world(pt[0]),world(pt[1]),boardY+.0017,blue);
+       disc(hit[0],boardY+.0018,hit[1],.003,.0008,blue);
+       for(let i=saved;i<mesh.length;i+=6){mesh[i]*=scale;mesh[i+1]=level+(mesh[i+1]-boardY)*scale;mesh[i+2]*=scale}
+     }else{
+       markCorners(world(pt[0]),world(pt[1]),boardY+.0017,blue);
+       disc(hit[0],boardY+.0018,hit[1],.003,.0008,blue);
+     }
   }
 }
 let session=null,last=0;
@@ -2414,7 +2488,7 @@ async function launchVR(){
     const nav={x:0,z:1.25,yaw:0,pitch:0,height:eyeOffset,baseHeight:eyeOffset,head:0,down:0};
     let start=floor,previousTime;
     function rayHit(m){
-      return m?tableIntersection([m[12],m[13],m[14]],[-m[8],-m[9],-m[10]]):null;
+      return m?interactiveIntersection([m[12],m[13],m[14]],[-m[8],-m[9],-m[10]]):null;
     }
     function aim(frame,source,grip=controllerGrip(frame,source)){
       if(!grip)return frame.getPose(source.targetRaySpace,start)?.transform.matrix;
@@ -2447,7 +2521,7 @@ async function launchVR(){
       if(!pt)return;
       const piece=game.grabbable(...pt);
       press={source,piece,hit,selected:game.selected};
-      if(piece)beginPickup(piece,source);
+      if(piece)beginPickup(piece,source,hit);
     });
     active.addEventListener('selectend',event=>{
       if(press?.source!==event.inputSource)return;
@@ -2455,7 +2529,7 @@ async function launchVR(){
       const {source,piece,hit,selected}=press;
       press=null;
       const end=rayHit(aim(event.frame,source)),pt=boardPoint(end);
-      if(!piece){if(pt&&game.selected===selected)choosePoint(hit);return}
+      if(!piece){if(pt&&game.selected===selected)choosePoint(end);return}
       if(held?.source!==source)return;
       if(pt&&pt[0]===piece.x&&pt[1]===piece.y){
         held=null;
