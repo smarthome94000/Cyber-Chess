@@ -142,7 +142,7 @@ body:not(.menu-hidden) #turn-badge{display:none}
 </form></dialog>
 <div id="turn-badge">South to move</div><div class="room-controls">
   <button id="exit-vr" hidden="">Exit VR</button>
-  <button id="menu-toggle" aria-controls="menu" aria-expanded="false">Show Menu</button>
+  <button id="chat-toggle" hidden aria-controls="chat-panel" aria-expanded="false">Show Chat Box</button><button id="menu-toggle" aria-controls="menu" aria-expanded="false">Show Menu</button>
 </div>
 <aside id="menu" class="panel" aria-label="Cyber Chess 4 game menu" hidden="">
   <h2 style="margin:0 0 8px">Cyber Chess 4</h2>
@@ -151,8 +151,14 @@ body:not(.menu-hidden) #turn-badge{display:none}
   <p>Checkmate or stalemate removes a team. The last team wins. A draw follows 120 turns without a capture or new forward progress by a pawn, or 40 turns with two teams left.</p></details>
   <p id="order">South → West → North → East</p>
   <button id="new-game">New game</button>
+  <button id="play-online" aria-expanded="false" style="width:100%;margin-top:.5rem">Play Online</button>
+  <section id="online-room" hidden>
+    <label>Online players<select id="online-count"><option value="2">2 humans + 2 AI bots</option><option value="3">3 humans + 1 AI bot</option><option value="4">4 humans</option></select></label>
+    <button id="create-room">Create room</button><p id="online-status" role="status"></p>
+    <div id="room-invite" hidden><h2>HTTPS room invite</h2><input id="room-link" readonly aria-label="Room invitation"><button id="copy-room">Copy invite</button><ul id="room-roster"></ul><form id="guest-name-form"><label>Display name<input id="guest-name" maxlength="24" required></label><button>Save name</button></form><button id="leave-room">Leave room</button></div>
+  </section>
   <label>Players
-    <select id="players"><option value="solo">Solo vs 3 A.i Bots</option><option value="local2">Local · 2 humans + 2 A.i Bots</option><option value="local3">Local · 3 humans + 1 A.i Bot</option><option value="local">Local · 4 humans</option>
+    <select id="players"><option value="solo">Solo vs 3 A.i Bots</option><option value="local2">Local · 2 humans + 2 A.i Bots</option><option value="local3">Local · 3 humans + 1 A.i Bot</option><option value="local">Local · 4 humans</option><option value="bots">4 A.i Bots</option>
     </select>
   </label>
   <label>Your seat
@@ -178,6 +184,7 @@ body:not(.menu-hidden) #turn-badge{display:none}
     <p id="status" role="status">VR unavailable in this browser. Check headset connection and WebXR support.</p>
   </details>
 </aside>
+<aside id="chat-panel" class="panel" hidden><h2 id="chat-heading">Room chat</h2><ul id="room-chat"></ul><form id="room-chat-form"><input id="chat-message" maxlength="240" required aria-label="Chat message"><button>Send</button></form><p id="chat-status" role="status"></p></aside>
 <script>
 (() => {
 'use strict';
@@ -1475,7 +1482,7 @@ function resetLocal(runBots=false){
 }
 document.querySelector('#new-game').onclick=()=>{resetLocal(!game.botMatchRunning);if(!menu.hidden)toggle.click()};
 const onlinePanel=document.querySelector('#online-room');
-const voice=onlinePanel?setupVoice():null;
+const voice={active:false,change(){}};
 if(onlinePanel){
   const onlineButton=document.querySelector('#play-online');
   function showOnline(open){
@@ -1508,7 +1515,7 @@ if(onlinePanel){
   let room=null;
 
   async function request(path, body, token){
-    const response=await fetch('/api/rooms'+path, {
+    const response=await fetch('https://cyber-chess-4-rooms.onrender.com/api/rooms'+path, {
       method:body?'POST':'GET',
       headers:body?{'Content-Type':'application/json'}:{'X-Room-Guest':token},
       body:body?JSON.stringify(body):undefined,
@@ -1619,7 +1626,7 @@ if(onlinePanel){
     create.disabled=true;
     try{
       const token=crypto.randomUUID();
-      const data=await request('',{count:Number(document.querySelector('#online-count').value),token});
+      const data=await request('',{count:Number(document.querySelector('#online-count').value),token,direction:Number(direction.value),first:first.value==='seat'?2:Number(first.value)});
       enter(data.id,token,data);
     }catch(cause){
       onlineStatus.textContent=cause.message||'Could not create the room.';
@@ -1692,6 +1699,7 @@ if(onlinePanel){
   const requestedRoom=new URL(location.href).searchParams.get('room');
   if(requestedRoom && /^[a-f0-9-]{36}$/.test(requestedRoom)){
     showOnline(true);
+    if(menu.hidden)toggle.click();
     create.disabled=true;
     const token=sessionStorage.getItem('cyber-room:'+requestedRoom)||crypto.randomUUID();
     request('/'+requestedRoom,{action:'join',token}).then(data=>enter(requestedRoom,token,data)).catch(cause=>{
