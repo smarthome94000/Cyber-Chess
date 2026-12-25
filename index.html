@@ -1699,7 +1699,7 @@ if(onlinePanel){
   const requestedRoom=new URL(location.href).searchParams.get('room');
   if(requestedRoom && /^[a-f0-9-]{36}$/.test(requestedRoom)){
     showOnline(true);
-    if(menu.hidden)toggle.click();
+    queueMicrotask(()=>{if(menu.hidden)toggle.click()});
     create.disabled=true;
     const token=sessionStorage.getItem('cyber-room:'+requestedRoom)||crypto.randomUUID();
     request('/'+requestedRoom,{action:'join',token}).then(data=>enter(requestedRoom,token,data)).catch(cause=>{
