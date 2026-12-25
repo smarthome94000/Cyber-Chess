@@ -125,8 +125,8 @@ body:not(.menu-hidden) #turn-badge{display:none}
 <form id="tune">
 <strong>YouTube TV</strong><button type="button" id="dismiss" aria-label="Close">×</button>
 <div class="localTV">
-<button type="button" id="chooseTV">Choose video from PC</button>
-<input type="file" multiple="" accept="video/*,.mp4,.webm,.mov,.m4v,.mkv" hidden="" id="fileTV">
+<button type="button" id="chooseTV">Choose audio or video from PC</button>
+<input type="file" multiple="" accept="video/*,audio/*,.mp4,.webm,.mov,.m4v,.mkv,.avi,.wmv,.divx,.xvid,.mp3,.wav,.flac,.aac,.m4a,.ogg,.opus,.mpeg,.mpg" hidden="" id="fileTV">
 <label id="repeatLabel"><input type="checkbox" id="repeatTV"> Repeat playlist</label>
 <div id="queueTV" hidden="">
 <label>Playlist<select id="trackTV"></select></label>
@@ -2685,7 +2685,7 @@ function clearLocal(){
   }
   localURL='';localPlayer=null;playlist=[];current=-1;
   trackTV.replaceChildren();queueTV.hidden=true;
-  chooseTV.textContent='Choose video from PC';
+  chooseTV.textContent='Choose audio or video from PC';
   localName.textContent=emptyMessage;
 }
 function playTrack(index){
@@ -2696,7 +2696,7 @@ function playTrack(index){
   note.textContent='';
   const player=localPlayer??=document.createElement('video');
   player.controls=true;player.playsInline=true;
-  player.setAttribute('aria-label','Local video');
+  player.setAttribute('aria-label','Local audio or video');
   localName.textContent=(index+1)+' of '+playlist.length+' · '+file.name;
   player.onended=()=>{
     if(current+1<playlist.length)playTrack(current+1);
@@ -2704,7 +2704,7 @@ function playTrack(index){
   };
   player.onerror=()=>{
     if(player!==localPlayer||!player.error)return;
-    note.textContent='Cannot play this file. Select another video or try MP4 or WebM.';
+    note.textContent='This format or codec is not supported by your browser. Convert video to H.264 MP4 or WebM, or audio to MP3 or WAV.';
     if(!session&&!remote.open)openTV();
   };
   if(localURL)URL.revokeObjectURL(localURL);
@@ -2726,7 +2726,7 @@ picker.onchange=()=>{
     trackTV.add(new Option(playlist.length+'. '+file.name));
   }
   queueTV.hidden=false;
-  chooseTV.textContent='Add videos from PC';
+  chooseTV.textContent='Add media from PC';
   if(!start){
     external.hidden=true;
     playTrack(0);remote.close();
@@ -2751,8 +2751,8 @@ function uploadTV(){
     const w=source.videoWidth*scale,h=source.videoHeight*scale;
     ctx.drawImage(source,(1280-w)/2,(720-h)/2,w,h);
   }else{
-    ctx.fillStyle='white';ctx.font='bold 66px system-ui';ctx.textAlign='center';ctx.fillText('YouTube TV',640,350);
-    ctx.font='32px system-ui';ctx.fillText('PC videos available in VR',640,430);
+    ctx.fillStyle='white';ctx.font='bold 66px system-ui';ctx.textAlign='center';ctx.fillText(localURL&&source?'Media player':'YouTube TV',640,350);
+    ctx.font='32px system-ui';ctx.fillText(localURL&&source?'Audio / media playback':'PC media available in VR',640,430);
   }
   gl.bindTexture(gl.TEXTURE_2D,tvTexture);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,surface);
