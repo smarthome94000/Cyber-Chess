@@ -19,3 +19,8 @@
 
 ## Handoff
 This checkpoint records known requirements and status, not completed implementation. Source uploads and tests remain pending. No game source or Render settings changed by this checkpoint.
+
+## Universal media player checkpoint
+- Existing index.html has local file selection, playlists, repeat and VR TV rendering; file extensions alone do not ensure codec compatibility.
+- Requested: MOV, WMV, AVI, Xvid, DivX, MKV, MP4, WebM, MP3, WAV, FLAC, AAC and other formats; preserve YouTube/Twitch and host-controlled shared playback.
+- Pending: implement codec conversion fallback, shared playback and verify PC/VR. Static Render site auto-deploys main; conversion requires separate service or browser-side engine. User requests publication before full gameplay testing. No conversion implementation confirmed.
